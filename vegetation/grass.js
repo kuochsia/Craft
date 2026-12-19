@@ -6,32 +6,44 @@
   const HEIGHT = 24;
   const PALETTE = ['#4f9e24', '#69bd2d', '#80d83b', '#a0e45a'];
 
-  function makeDefaultRows() {
-    const rows = [];
-    for (let y = 0; y < HEIGHT; y++) {
-      const center = 7.5 + Math.sin(y * 0.45) * 2;
-      const halfWidth = y < 5 ? 1 : Math.min(6, 2 + Math.floor((y - 4) / 3));
-      let row = '';
-      for (let x = 0; x < WIDTH; x++) {
-        const blade = Math.abs(x - center) <= halfWidth
-          || (y > 8 && Math.abs(x - (center + (y % 2 ? 3 : -3))) <= 1);
-        row += blade && Math.random() > 0.12
-          ? String(1 + Math.floor(Math.random() * PALETTE.length))
-          : '0';
-      }
-      rows.push(row);
-    }
-    return rows;
-  }
+  const DEFAULT_ROWS = [
+    '0000000240000000',
+    '0000000033000000',
+    '0000000003300000',
+    '0000000004300000',
+    '0000000003100000',
+    '0000000022320000',
+    '0000000414300000',
+    '0000010221200000',
+    '0000112434000000',
+    '0001220441000000',
+    '0012340421000000',
+    '0041221014000000',
+    '0010043142000000',
+    '0032132241210000',
+    '0002423202241000',
+    '0000414441222400',
+    '0000034441424231',
+    '0000114223233444',
+    '0000343231423214',
+    '0000231211144134',
+    '0002313133130140',
+    '0044343240413300',
+    '0131043224011000',
+    '3221101120110000'
+  ];
 
-  const DEFAULT_PRESET = {
-    width: WIDTH,
-    height: HEIGHT,
-    rows: makeDefaultRows(),
-    palette: PALETTE.slice(),
-    panelWidth: 0.48,
-    panelHeight: 0.75
-  };
+  const DEFAULT_PRESET = global.MinecraftVegetationPreset
+    && Array.isArray(global.MinecraftVegetationPreset.rows)
+    ? global.MinecraftVegetationPreset
+    : {
+      width: WIDTH,
+      height: HEIGHT,
+      rows: DEFAULT_ROWS,
+      palette: PALETTE.slice(),
+      panelWidth: 0.48,
+      panelHeight: 0.75
+    };
 
   function normalizePreset(preset) {
     const source = preset && Array.isArray(preset.rows) ? preset : DEFAULT_PRESET;

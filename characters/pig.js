@@ -175,7 +175,6 @@
 
     // --- 6. PHYSIQUE & IA (PROMENADE + FOUILLE DU SOL) ---
     const GRAVITY = 22;
-    const JUMP_VELOCITY = Math.sqrt(2 * GRAVITY * 1.15);
     const WALK_SPEED = options.speed || 1.3;
     const HITBOX_RADIUS = 0.45;
     const PIG_HEIGHT = 0.9;
@@ -187,12 +186,10 @@
       state: 'idle', // 'idle' | 'wander' | 'sniff'
       timer: 1.0 + Math.random() * 2.5,
       targetYaw: Math.random() * Math.PI * 2,
-      headTargetYaw: 0,
-      headLookTimer: 0.8 + Math.random() * 2.0,
       walkCycle: Math.random() * 10,
-      sniffTime: 0,
       velocityY: 0,
-      onGround: true
+      onGround: true,
+      hitStun: 0
     };
 
     root.rotation.y = ai.targetYaw;
@@ -298,8 +295,6 @@
       } else if (roll < 0.78 && ai.onGround) {
         ai.state = 'sniff';
         ai.timer = 1.8;
-        ai.sniffTime = 0;
-        ai.headTargetYaw = 0;
       } else {
         ai.state = 'idle';
         ai.timer = 1.2 + Math.random() * 2.5;
@@ -309,8 +304,13 @@
     function update(delta, obstacles, otherEntities) {
       const dt = Math.min(delta, 0.05);
 
-      ai.timer -= dt;
-      if (ai.timer <= 0) {
+      ai.hitStun = Math.max(0, ai.hitStun - dt);
+      if (ai.hitStun > 0) {
+        ai.state = 'idle';
+      } else {
+        ai.timer -= dt;
+      }
+      if (ai.hitStun === 0 && ai.timer <= 0) {
         pickNewBehavior();
       }
 
@@ -343,14 +343,9 @@
           blocked = true;
         }
 
-        if (blocked) {
-          if (ai.onGround && Math.random() < 0.6) {
-            ai.velocityY = JUMP_VELOCITY;
-            ai.onGround = false;
-          } else {
-            ai.targetYaw += (Math.random() < 0.5 ? 1 : -1) * (Math.PI * 0.5 + Math.random());
-          }
-        }
+         /*if (blocked) {
+          ai.targetYaw += (Math.random() < 0.5 ? 1 : -1) * (Math.PI * 0.5 + Math.random());
+        }*/
       }
 
       // Gravité (tombe dans les trous s'il n'y a pas de sol sous ses pattes)
@@ -380,28 +375,16 @@
         legPivots[2].rotation.x = -swing;  // Arrière gauche
       } else {
         for (let i = 0; i < 4; i++) {
-          legPivots[i].rotation.x *= 0.8;
+          legPivots[i].rotation.x = 0;
         }
       }
 
-      // Animation de la tête (regard aléatoire vs fouille du sol avec le groin)
       if (ai.state === 'sniff') {
-        ai.sniffTime += dt;
-        const bob = Math.sin(ai.sniffTime * 16) * 0.09;
-        headPivot.position.y += (0.95 - headPivot.position.y) * Math.min(1, dt * 8);
-        headPivot.rotation.x += (0.48 + bob - headPivot.rotation.x) * Math.min(1, dt * 8);
-        headPivot.rotation.y = Math.sin(ai.sniffTime * 7) * 0.15;
+        headPivot.position.y = 0.95;
+        headPivot.rotation.set(0.48, 0, 0);
       } else {
-        headPivot.position.y += (1.2 - headPivot.position.y) * Math.min(1, dt * 8);
-
-        ai.headLookTimer -= dt;
-        if (ai.headLookTimer <= 0) {
-          ai.headLookTimer = 1.0 + Math.random() * 2.5;
-          ai.headTargetYaw = ai.state === 'idle' ? (Math.random() - 0.5) * 0.9 : 0;
-        }
-
-        headPivot.rotation.x += (0 - headPivot.rotation.x) * Math.min(1, dt * 8);
-        headPivot.rotation.y += (ai.headTargetYaw - headPivot.rotation.y) * Math.min(1, dt * 6);
+        headPivot.position.y = 1.2;
+        headPivot.rotation.set(0, 0, 0);
       }
     }
 
@@ -412,6 +395,11 @@
       isPig: true,
       collisionRadius: HITBOX_RADIUS,
       collisionHeight: PIG_HEIGHT,
+      applyHit() {
+        ai.state = 'idle';
+        ai.timer = Math.max(ai.timer, 0.45);
+        ai.hitStun = 0.45;
+      },
       setWorldQueries(getFloorHeight, collidesWithTerrain) {
         options.getFloorHeight = getFloorHeight;
         options.collidesWithTerrain = collidesWithTerrain;

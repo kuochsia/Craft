@@ -117,7 +117,7 @@
         charObj.currentWeaponId = null;
         charObj.weaponId = null;
         charObj.selectedItem = selectedItem;
-        global.MinecraftCharacterModel.setWeapon(charObj, { armAngle: 68, motion: 'arc' });
+        global.MinecraftCharacterModel.setWeapon(charObj, { armAngle: 68, motion: 'arc', range: 4 });
       } else if (selectedItem.type === 'weapon') {
         // Le personnage tient une arme
         charObj.isHoldingBlock = false;

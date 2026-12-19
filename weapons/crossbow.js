@@ -55,5 +55,5 @@
   }
 
   global.MinecraftWeapons = global.MinecraftWeapons || {};
-  global.MinecraftWeapons.crossbow = { create, preview, armAngle: 90, motion: 'recoil' };
+  global.MinecraftWeapons.crossbow = { create, preview, armAngle: 90, motion: 'recoil', range: 15 };
 })(window);

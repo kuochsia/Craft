@@ -183,9 +183,8 @@
       legPivots.push(legPivot);
     }
 
-    // --- 6. PHYSIQUE & IA (PROMENADE + BROUTAGE) ---
+    // --- 6. PHYSIQUE & IA (PROMENADE) ---
     const GRAVITY = 22;
-    const JUMP_VELOCITY = Math.sqrt(2 * GRAVITY * 1.15);
     const WALK_SPEED = options.speed || 1.2;
     const HITBOX_RADIUS = 0.48;
     const COW_HEIGHT = 1.4;
@@ -194,15 +193,13 @@
     const homeMaxDistance = Number.isFinite(options.homeMaxDistance) ? options.homeMaxDistance : 24;
 
     const ai = {
-      state: 'idle', // 'idle' | 'wander' | 'graze'
+      state: 'idle', // 'idle' | 'wander'
       timer: 1.0 + Math.random() * 2.5,
       targetYaw: Math.random() * Math.PI * 2,
-      headTargetYaw: 0,
-      headLookTimer: 0.8 + Math.random() * 2.0,
       walkCycle: Math.random() * 10,
-      grazeTime: 0,
       velocityY: 0,
-      onGround: true
+      onGround: true,
+      hitStun: 0
     };
 
     root.rotation.y = ai.targetYaw;
@@ -305,11 +302,6 @@
         ai.state = 'wander';
         ai.timer = 1.6 + Math.random() * 3.0;
         ai.targetYaw += (Math.random() - 0.5) * Math.PI * 1.5;
-      } else if (roll < 0.78 && ai.onGround) {
-        ai.state = 'graze';
-        ai.timer = 2.0;
-        ai.grazeTime = 0;
-        ai.headTargetYaw = 0;
       } else {
         ai.state = 'idle';
         ai.timer = 1.2 + Math.random() * 2.5;
@@ -319,8 +311,13 @@
     function update(delta, obstacles, otherEntities) {
       const dt = Math.min(delta, 0.05);
 
-      ai.timer -= dt;
-      if (ai.timer <= 0) {
+      ai.hitStun = Math.max(0, ai.hitStun - dt);
+      if (ai.hitStun > 0) {
+        ai.state = 'idle';
+      } else {
+        ai.timer -= dt;
+      }
+      if (ai.hitStun === 0 && ai.timer <= 0) {
         pickNewBehavior();
       }
 
@@ -353,14 +350,9 @@
           blocked = true;
         }
 
-        if (blocked) {
-          if (ai.onGround && Math.random() < 0.6) {
-            ai.velocityY = JUMP_VELOCITY;
-            ai.onGround = false;
-          } else {
-            ai.targetYaw += (Math.random() < 0.5 ? 1 : -1) * (Math.PI * 0.5 + Math.random());
-          }
-        }
+        /*if (blocked) {
+          ai.targetYaw += (Math.random() < 0.5 ? 1 : -1) * (Math.PI * 0.5 + Math.random());
+        }*/
       }
 
       // Gravité (tombe dans les trous s'il n'y a pas de sol sous ses pattes)
@@ -390,29 +382,12 @@
         legPivots[2].rotation.x = -swing;  // Arrière gauche
       } else {
         for (let i = 0; i < 4; i++) {
-          legPivots[i].rotation.x *= 0.8;
+          legPivots[i].rotation.x = 0;
         }
       }
 
-      // Animation de la tête (regard aléatoire vs broutage au sol)
-      if (ai.state === 'graze') {
-        ai.grazeTime += dt;
-        const chew = Math.sin(ai.grazeTime * 18) * 0.08;
-        headPivot.position.y += (1.2 - headPivot.position.y) * Math.min(1, dt * 8);
-        headPivot.rotation.x += (0.72 + chew - headPivot.rotation.x) * Math.min(1, dt * 8);
-        headPivot.rotation.y *= 0.85;
-      } else {
-        headPivot.position.y += (2.0 - headPivot.position.y) * Math.min(1, dt * 8);
-
-        ai.headLookTimer -= dt;
-        if (ai.headLookTimer <= 0) {
-          ai.headLookTimer = 1.0 + Math.random() * 2.5;
-          ai.headTargetYaw = ai.state === 'idle' ? (Math.random() - 0.5) * 0.9 : 0;
-        }
-
-        headPivot.rotation.x += (0 - headPivot.rotation.x) * Math.min(1, dt * 8);
-        headPivot.rotation.y += (ai.headTargetYaw - headPivot.rotation.y) * Math.min(1, dt * 6);
-      }
+      headPivot.position.y = 2.0;
+      headPivot.rotation.set(0, 0, 0);
     }
 
     return {
@@ -422,6 +397,11 @@
       isCow: true,
       collisionRadius: HITBOX_RADIUS,
       collisionHeight: COW_HEIGHT,
+      applyHit() {
+        ai.state = 'idle';
+        ai.timer = Math.max(ai.timer, 0.45);
+        ai.hitStun = 0.45;
+      },
       setWorldQueries(getFloorHeight, collidesWithTerrain) {
         options.getFloorHeight = getFloorHeight;
         options.collidesWithTerrain = collidesWithTerrain;

@@ -1067,6 +1067,87 @@
     return bestBlock;
   }
 
+  function getActionRange(character) {
+    const range = character.weaponConfig?.range;
+    return Number.isFinite(range) && range > 0 ? range : 3;
+  }
+
+  function canPlaceBlockAt(character, x, y, z) {
+    const blockBottom = y;
+    const blockTop = y + 1;
+    const blockLeft = x - 0.5;
+    const blockRight = x + 0.5;
+    const blockBack = z - 0.5;
+    const blockFront = z + 0.5;
+
+    for (const entity of characterEntities) {
+      if (!entity || !entity.root || entity.root.userData?.enteredPortal) continue;
+      const position = entity.root.position;
+      const radius = entity.collisionRadius ?? (entity.isChicken ? 0.22 : 0.38);
+      const height = entity.collisionHeight
+        ?? (entity.isChicken ? 0.7 : entity.isVillager ? 1.95 : global.MinecraftCharacterModel?.HEIGHT || 2);
+      const overlapsHorizontally = blockRight > position.x - radius
+        && blockLeft < position.x + radius
+        && blockFront > position.z - radius
+        && blockBack < position.z + radius;
+      const overlapsVertically = blockTop > position.y && blockBottom < position.y + height;
+      if (!overlapsHorizontally || !overlapsVertically) continue;
+
+      const isSelfAirborne = entity === character
+        && global.MinecraftCharacterModel?.isAirborne(character, worldCollisionObstacles)
+        && blockTop <= position.y + 0.5;
+      if (!isSelfAirborne) return false;
+    }
+
+    return true;
+  }
+
+  function findBlockAlongAim(aim, range, predicate = null) {
+    if (!aim?.origin || !aim?.direction || !global.THREE) return null;
+
+    const direction = aim.direction.clone().normalize();
+    const ray = new global.THREE.Ray(aim.origin, direction);
+    const bounds = new global.THREE.Box3();
+    const hitPoint = new global.THREE.Vector3();
+    const worldPosition = new global.THREE.Vector3();
+    let bestHit = null;
+    let bestDistance = range;
+
+    for (const block of placedBlocks) {
+      if (!block.visible) continue;
+      getBlockWorldPosition(block, worldPosition);
+      bounds.min.set(worldPosition.x - 0.5, worldPosition.y - 0.5, worldPosition.z - 0.5);
+      bounds.max.set(worldPosition.x + 0.5, worldPosition.y + 0.5, worldPosition.z + 0.5);
+      if (block.userData?.vegetationInstance) {
+        bounds.min.y = worldPosition.y;
+        bounds.max.y = worldPosition.y + 1;
+      }
+
+      const point = ray.intersectBox(bounds, hitPoint);
+      if (!point) continue;
+      const distance = aim.origin.distanceTo(point);
+      if (distance > bestDistance) continue;
+
+      const faceDistances = [
+        { axis: 'x', sign: -1, distance: Math.abs(point.x - bounds.min.x) },
+        { axis: 'x', sign: 1, distance: Math.abs(point.x - bounds.max.x) },
+        { axis: 'y', sign: -1, distance: Math.abs(point.y - bounds.min.y) },
+        { axis: 'y', sign: 1, distance: Math.abs(point.y - bounds.max.y) },
+        { axis: 'z', sign: -1, distance: Math.abs(point.z - bounds.min.z) },
+        { axis: 'z', sign: 1, distance: Math.abs(point.z - bounds.max.z) }
+      ];
+      const face = faceDistances.reduce((closest, candidate) =>
+        candidate.distance < closest.distance ? candidate : closest
+      );
+      const normal = new global.THREE.Vector3();
+      normal[face.axis] = face.sign;
+      bestDistance = distance;
+      bestHit = { block, distance, point: point.clone(), normal };
+    }
+
+    return bestHit && (!predicate || predicate(bestHit.block)) ? bestHit : null;
+  }
+
   /**
    * Calcule les dégâts d'une arme sur un bloc
    */
@@ -1353,12 +1434,15 @@
     return true;
   }
 
-  function attemptIgniteBlock(character) {
+  function attemptIgniteBlock(character, aim = null) {
     if (!character || !character.root || character.root.userData?.enteredPortal) return false;
-    const target = findBlockInFrontOfCharacter(character, (block) => {
+    const isFlammable = (block) => {
       const blockId = block.userData.blockId;
       return blockId === 'tnt' || FLAMMABLE_BLOCKS.has(blockId);
-    });
+    };
+    const target = aim
+      ? findBlockAlongAim(aim, getActionRange(character), isFlammable)?.block
+      : findBlockInFrontOfCharacter(character, isFlammable);
     return igniteBlock(target);
   }
 
@@ -1592,8 +1676,25 @@
     }
   }
 
-  function attemptCharacterAttack(character) {
+  function attemptCharacterAttack(character, aim = null) {
     if (!character || !character.root || character.root.userData?.enteredPortal) return false;
+
+    const weaponId = character.currentWeaponId || character.weaponId || null;
+    if (aim) {
+      const range = getActionRange(character);
+      const blockHit = findBlockAlongAim(aim, range);
+      const characterHit = findCharacterAlongAim(character, aim, range);
+      if (characterHit && (!blockHit || characterHit.distance < blockHit.distance)) {
+        applyCharacterHit(character, characterHit.character);
+        return true;
+      }
+      if (weaponId === 'crossbow' || !blockHit) return false;
+
+      const blockId = blockHit.block.userData.blockId;
+      const blockDef = blockHit.block.userData.blockDef;
+      strikeBlock(blockHit.block, getAttackDamage(weaponId, blockId, blockDef), character);
+      return true;
+    }
 
     const targetCharacter = findCharacterInFrontOfCharacter(character);
     if (targetCharacter) {
@@ -1604,13 +1705,43 @@
     const targetBlock = findBlockInFrontOfCharacter(character);
     if (!targetBlock) return false;
 
-    const weaponId = character.currentWeaponId || character.weaponId || null;
     const blockId = targetBlock.userData.blockId;
     const blockDef = targetBlock.userData.blockDef;
 
     const damage = getAttackDamage(weaponId, blockId, blockDef);
     strikeBlock(targetBlock, damage, character);
     return true;
+  }
+
+  function findCharacterAlongAim(attacker, aim, range) {
+    const ray = new global.THREE.Ray(aim.origin, aim.direction.clone().normalize());
+    const bounds = new global.THREE.Box3();
+    const hitPoint = new global.THREE.Vector3();
+    let bestHit = null;
+    let bestDistance = range;
+
+    for (const target of characterEntities) {
+      if (!target || target === attacker || !target.root || !target.root.visible
+        || target.root.userData?.enteredPortal) continue;
+      if (!(target.isChicken || target.isSheep || target.isPig || target.isCow
+        || target.isVillager || target.weaponArmPivot || target.characterName)) continue;
+
+      const height = target.collisionHeight || (target.isChicken ? 0.7 : target.isVillager ? 1.95 : 1.8);
+      const radius = target.collisionRadius || (target.isChicken ? 0.22 : 0.35);
+      const position = target.root.position;
+      bounds.min.set(position.x - radius, position.y, position.z - radius);
+      bounds.max.set(position.x + radius, position.y + height, position.z + radius);
+      const point = ray.intersectBox(bounds, hitPoint);
+      if (!point) continue;
+
+      const distance = aim.origin.distanceTo(point);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestHit = { character: target, distance };
+      }
+    }
+
+    return bestHit;
   }
 
   function findCharacterInFrontOfCharacter(attacker) {
@@ -1624,7 +1755,8 @@
     for (const target of characterEntities) {
       if (!target || target === attacker || !target.root || !target.root.visible
         || target.root.userData?.enteredPortal) continue;
-      if (!(target.isChicken || target.isVillager || target.weaponArmPivot || target.characterName)) continue;
+      if (!(target.isChicken || target.isSheep || target.isPig || target.isCow
+        || target.isVillager || target.weaponArmPivot || target.characterName)) continue;
 
       const targetHeight = target.collisionHeight || (target.isChicken ? 0.7 : target.isVillager ? 1.95 : 1.8);
       const targetCenterY = target.root.position.y + targetHeight / 2;
@@ -1669,6 +1801,8 @@
 
     if (target.isChicken && typeof target.applyHitJump === 'function') {
       target.applyHitJump();
+    } else if ((target.isSheep || target.isPig || target.isCow) && typeof target.applyHit === 'function') {
+      target.applyHit();
     } else if (target.isAlex || target.weaponArmPivot) {
       target.root.userData.jumpVelocity = Math.max(target.root.userData.jumpVelocity || 0, 3.6);
     } else if (target.isVillager) {
@@ -1755,16 +1889,38 @@
   }
 
   /**
-   * Action de pose de bloc :
-   * Place le bloc sélectionné en face du personnage.
-   * Si un bloc est déjà en place, l'ajoute au-dessus de celui existant (empilement vertical) !
+   * En POV, pose le bloc contre la face visée par le réticule ; hors POV,
+   * conserve le placement empilé devant le personnage.
    */
-  function attemptPlaceBlock(character) {
+  function attemptPlaceBlock(character, aim = null) {
     if (!character || !character.root || !character.selectedBlockId || !worldScene) return false;
 
     const blockId = character.selectedBlockId;
     const blockDef = global.MinecraftBlocks ? global.MinecraftBlocks.get(blockId) : null;
     const charPos = character.root.position;
+
+    if (aim) {
+      const target = findBlockAlongAim(aim, getActionRange(character));
+      if (!target) return false;
+      const px = Math.round(target.point.x + target.normal.x * 0.51);
+      const targetY = Math.round(target.point.y + target.normal.y * 0.51 - 0.5);
+      const pz = Math.round(target.point.z + target.normal.z * 0.51);
+      const occupied = placedBlocks.some((block) => {
+        if (!block.visible || block.userData?.vegetationInstance) return false;
+        const position = getBlockWorldPosition(block);
+        return Math.round(position.x) === px
+          && Math.round(position.z) === pz
+          && Math.round(position.y - 0.5) === targetY;
+      });
+      if (occupied) return false;
+      if (!canPlaceBlockAt(character, px, targetY, pz)) return false;
+
+      spawnBlock(global.THREE, worldScene, worldCollisionObstacles, blockId, px, targetY, pz);
+      playMinecraftSound(blockDef?.sound || 'wood', 'hit');
+      character.weaponAttackRequested = true;
+      return true;
+    }
+
     const charRotY = character.root.rotation.y;
 
     // Calcul de la position de grille juste en face du regard
@@ -1822,6 +1978,8 @@
         : Math.max(0, playerLevel);
     }
 
+    if (!canPlaceBlockAt(character, px, targetY, pz)) return false;
+
     // Pose du bloc
     spawnBlock(global.THREE, worldScene, worldCollisionObstacles, blockId, px, targetY, pz);
 
@@ -1838,10 +1996,9 @@
 
   /**
    * Déclenché par la touche A (Alex) ou I (Steve) :
-   * - Si le personnage tient un bloc : il le pose en face (s'empile au-dessus si existant)
-   * - Si le personnage tient une arme / mains nues : il frappe et casse le bloc en face
+   * - En POV, les actions suivent le rayon de visée central ; hors POV, le ciblage historique est conservé.
    */
-  function triggerAction(character) {
+  function triggerAction(character, options = {}) {
     if (!character) return;
     const isAlex = character === characterAlex || character.characterName === 'alex';
     // L'action est exécutée immédiatement ici. Démarrer ensuite le délai de
@@ -1849,16 +2006,17 @@
     if (isAlex) alexActionTimer = ACTION_INTERVAL;
     else steveActionTimer = ACTION_INTERVAL;
 
-    performCharacterAction(character);
+    performCharacterAction(character, options.aim || null);
   }
 
-  function performCharacterAction(character) {
+  function performCharacterAction(character, aim = null) {
+    const actionAim = aim || character.getActionAim?.() || null;
     if (character.isHoldingBlock && character.selectedBlockId) {
-      attemptPlaceBlock(character);
+      attemptPlaceBlock(character, actionAim);
     } else if ((character.currentWeaponId || character.weaponId) === 'flint_and_steel') {
-      attemptIgniteBlock(character);
+      attemptIgniteBlock(character, actionAim);
     } else {
-      attemptCharacterAttack(character);
+      attemptCharacterAttack(character, actionAim);
     }
   }
 

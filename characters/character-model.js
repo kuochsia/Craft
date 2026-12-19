@@ -124,6 +124,8 @@
       weaponAttackElapsed: null,
       legs: legPivots,
       isAlex: config.isAlex,
+      config,
+      armMats,
       isTalking: false,
       isSad: false,
       isMoving: false,
@@ -180,6 +182,18 @@
     character.root.userData.jumpHeld = false;
   }
 
+  function isAirborne(character, obstacles) {
+    const root = character?.root;
+    if (!root) return false;
+    const floorY = getFloorHeightAt(
+      root.position.x,
+      root.position.z,
+      obstacles,
+      root.position.y
+    );
+    return root.position.y > floorY + 0.08;
+  }
+
   function updateJump(character, delta, obstacles) {
     const root = character.root;
     const floorY = getFloorHeightAt(root.position.x, root.position.z, obstacles, root.position.y);
@@ -207,7 +221,10 @@
           0,
           160
         ),
-        motion: weaponConfig.motion === 'recoil' ? 'recoil' : 'arc'
+        motion: weaponConfig.motion === 'recoil' ? 'recoil' : 'arc',
+        range: Number.isFinite(weaponConfig.range) && weaponConfig.range > 0
+          ? weaponConfig.range
+          : null
       }
       : null;
     character.weaponAttackRequested = Boolean(character.weaponConfig && character.weaponAttackHeld);
@@ -404,6 +421,7 @@
     build,
     startJump,
     stopJump,
+    isAirborne,
     updateJump,
     setWeapon,
     updateWeaponArm,

@@ -27,6 +27,8 @@
     button.action { padding: 10px 14px; color: white; background: #416d32; border: 1px solid #78a85c; border-radius: 7px; cursor: pointer; }
     button.action.secondary { background: #344037; border-color: #59675b; }
     #status { min-height: 1.4em; color: #a8e783; }
+    .export-section { grid-column: 1 / -1; }
+    #preset-export { width: 100%; min-height: 220px; margin-top: 12px; padding: 12px; color: #dce8d8; background: #111812; border: 1px solid #40513e; border-radius: 8px; font: 12px/1.5 ui-monospace, monospace; }
     @media (max-width: 760px) { main { grid-template-columns: 1fr; } .editor { grid-template-columns: repeat(16, min(5.2vw, 22px)); } .pixel { width: min(5.2vw, 22px); height: min(5.2vw, 22px); } }
   </style>
 </head>
@@ -53,8 +55,15 @@
       <label class="range"><span>Rotation</span><input id="rotation" type="range" min="0" max="6.28" step="0.02"><output></output></label>
       <p>La texture enregistrée sera utilisée au prochain chargement de la scène, dans ce navigateur.</p>
     </section>
+    <section class="export-section">
+      <h2>Export durable du preset</h2>
+      <p>Télécharge un fichier JavaScript contenant le preset affiché. Remplace <code>vegetation/grass-preset.js</code> par ce fichier pour conserver cette herbe dans le projet. Si une ancienne sauvegarde du navigateur la masque, clique sur « Réinitialiser » dans l’éditeur après avoir remplacé le fichier.</p>
+      <button class="action" id="export-js" type="button">Télécharger grass-preset.js</button>
+      <textarea id="preset-export" readonly spellcheck="false" aria-label="Code JavaScript exporté"></textarea>
+    </section>
   </main>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="grass-preset.js"></script>
   <script src="grass.js"></script>
   <script>
     const WIDTH = 16, HEIGHT = 24;
@@ -65,7 +74,12 @@
     const editor = document.getElementById('pixel-editor');
     const tools = document.getElementById('tools');
     const colorControls = document.getElementById('color-controls');
+    const exportOutput = document.getElementById('preset-export');
     const pixels = [];
+
+    function getPresetSource() {
+      return `window.MinecraftVegetationPreset = ${JSON.stringify(preset, null, 2)};\n`;
+    }
 
     const previewCanvas = document.getElementById('preview');
     const renderer = new THREE.WebGLRenderer({ canvas: previewCanvas, antialias: true, alpha: false });
@@ -85,6 +99,7 @@
     let panels = [];
 
     function updatePreview() {
+      exportOutput.value = getPresetSource();
       panels.forEach((panel) => {
         previewPlant.remove(panel);
         panel.geometry.dispose();
@@ -209,6 +224,16 @@
     document.getElementById('save').onclick = () => {
       preset = vegetation.savePreset(preset);
       document.getElementById('status').textContent = 'Herbe enregistrée. Recharge la scène pour la voir.';
+    };
+    document.getElementById('export-js').onclick = () => {
+      const blob = new Blob([getPresetSource()], { type: 'application/javascript;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'grass-preset.js';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      document.getElementById('status').textContent = 'Fichier grass-preset.js téléchargé. Remplace celui du dossier vegetation pour conserver ce preset dans le projet.';
     };
     document.getElementById('reset').onclick = () => {
       localStorage.removeItem('minecraft-grass-preset-v1');

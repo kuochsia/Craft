@@ -55,5 +55,5 @@
   }
 
   global.MinecraftWeapons = global.MinecraftWeapons || {};
-  global.MinecraftWeapons.pickaxe = { create, preview, armAngle: 60, motion: 'arc' };
+  global.MinecraftWeapons.pickaxe = { create, preview, armAngle: 60, motion: 'arc', range: 10 };
 })(window);

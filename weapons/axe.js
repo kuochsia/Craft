@@ -55,5 +55,5 @@
   }
 
   global.MinecraftWeapons = global.MinecraftWeapons || {};
-  global.MinecraftWeapons.axe = { create, preview, armAngle: 60, motion: 'arc' };
+  global.MinecraftWeapons.axe = { create, preview, armAngle: 60, motion: 'arc', range: 6 };
 })(window);

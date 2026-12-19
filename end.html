@@ -43,6 +43,50 @@
       pointer-events: none;
     }
 
+    .split-camera-crosshairs {
+      position: fixed;
+      inset: 0;
+      z-index: 21;
+      pointer-events: none;
+    }
+
+    .split-camera-crosshair {
+      position: absolute;
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      transform: translate(-50%, -50%);
+    }
+
+    .split-camera-crosshair:first-child {
+      left: 25%;
+    }
+
+    .split-camera-crosshair:last-child {
+      left: 75%;
+    }
+
+    .split-camera-crosshair::before,
+    .split-camera-crosshair::after {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      content: '';
+      background: #fff;
+      box-shadow: 0 0 2px #111, 0 0 4px #111;
+      transform: translate(-50%, -50%);
+    }
+
+    .split-camera-crosshair::before {
+      width: 14px;
+      height: 2px;
+    }
+
+    .split-camera-crosshair::after {
+      width: 2px;
+      height: 14px;
+    }
+
     .menu {
       position: absolute;
       z-index: 30;
@@ -210,11 +254,16 @@
         <input id="split-turn-step" type="number" min="1" max="90" step="1" value="30">
       </label>
       <button class="button" id="start-dragon-meeting" type="button">Lancer la rencontre</button>
+      <button class="button" id="start-dragon-ending" type="button">Scénario de fin (L'œuf retrouvé)</button>
       <button class="button" id="return-to-main-world" type="button">Retourner dans le monde normal</button>
     </div>
   </div>
   <canvas id="end-canvas"></canvas>
   <div class="split-camera-divider" id="split-camera-divider" hidden></div>
+  <div class="split-camera-crosshairs" id="split-camera-crosshairs" aria-hidden="true" hidden>
+    <span class="split-camera-crosshair"></span>
+    <span class="split-camera-crosshair"></span>
+  </div>
   <div class="dialogue" id="dragon-dialogue" role="status" aria-live="polite" hidden></div>
 
   <script src="weapons/weapon-preview.js"></script>
@@ -428,6 +477,71 @@
     scene.add(enderman.root);
     const allEntities = [alex, steve, enderman];
 
+    function createDragonEgg(THREE) {
+      const group = new THREE.Group();
+      const canvas = document.createElement('canvas');
+      canvas.width = 16;
+      canvas.height = 16;
+      const ctx = canvas.getContext('2d');
+      const baseColors = ['#12081d', '#180c25', '#1e0e2e', '#251238'];
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+          ctx.fillStyle = baseColors[Math.floor(Math.random() * baseColors.length)];
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      const sparkles = [
+        [3, 4], [7, 2], [11, 5], [4, 9], [9, 11], [13, 8], [6, 13], [10, 14], [2, 12]
+      ];
+      sparkles.forEach(([x, y]) => {
+        ctx.fillStyle = Math.random() > 0.5 ? '#e244f7' : '#9b24c7';
+        ctx.fillRect(x, y, 1, 1);
+      });
+      const eggTex = new THREE.CanvasTexture(canvas);
+      eggTex.magFilter = THREE.NearestFilter;
+      eggTex.minFilter = THREE.NearestFilter;
+
+      const eggMaterial = new THREE.MeshLambertMaterial({ map: eggTex });
+      const layers = [
+        { w: 0.44, h: 0.16, d: 0.44, y: 0.08 },
+        { w: 0.64, h: 0.18, d: 0.64, y: 0.25 },
+        { w: 0.82, h: 0.22, d: 0.82, y: 0.45 },
+        { w: 0.76, h: 0.22, d: 0.76, y: 0.67 },
+        { w: 0.62, h: 0.20, d: 0.62, y: 0.88 },
+        { w: 0.44, h: 0.18, d: 0.44, y: 1.07 },
+        { w: 0.26, h: 0.14, d: 0.26, y: 1.23 }
+      ];
+      layers.forEach(({ w, h, d, y }) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), eggMaterial);
+        mesh.position.y = y;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+      });
+
+      const eggLight = new THREE.PointLight(0xc835f5, 1.4, 6);
+      eggLight.position.set(0, 0.65, 0);
+      group.add(eggLight);
+
+      const sparkleGroup = new THREE.Group();
+      const sparkleMat = new THREE.MeshBasicMaterial({ color: 0xeb55ff });
+      for (let i = 0; i < 8; i++) {
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), sparkleMat);
+        const angle = (i / 8) * Math.PI * 2;
+        sp.position.set(Math.cos(angle) * 0.58, 0.25 + (i % 3) * 0.35, Math.sin(angle) * 0.58);
+        sparkleGroup.add(sp);
+      }
+      group.add(sparkleGroup);
+      group.userData.sparkles = sparkleGroup;
+      group.userData.light = eggLight;
+
+      return group;
+    }
+
+    const dragonEgg = createDragonEgg(THREE);
+    dragonEgg.visible = false;
+    scene.add(dragonEgg);
+
     function tryHitEnderman(character) {
       if (!character.weaponConfig || character.isHoldingBlock) return;
 
@@ -455,8 +569,10 @@
     );
 
     const meetingButton = document.getElementById('start-dragon-meeting');
+    const endingButton = document.getElementById('start-dragon-ending');
     const dragonDialogue = document.getElementById('dragon-dialogue');
     const dragonLine = "À l'aide ! Mon œuf a été volé pendant que je surveillais mes cristaux. J'ai besoin de votre aide en échange d'une partie de mon trésor !";
+    const dragonEndingLine = "Merci et Bravo les enfants ! Vous avez retrouvé mon œuf ! Comme promis, vous pouvez profiter d'une partie de mon trésor. Et encore joyeux anniversaire Adam !";
     const meetingTargets = {
       alex: new THREE.Vector3(-2.4, 0, 1.2),
       steve: new THREE.Vector3(2.4, 0, 1.2)
@@ -466,6 +582,13 @@
     let resumeDragonAfterMovement = false;
     let postDialogueCharacterPositions = null;
 
+    let endingActive = false;
+    let endingPhase = 'idle';
+    let endingTimer = 0;
+    let cinematicCameraBlend = 0;
+    let eggAttachedToDragon = false;
+    let wasSplitModeBeforeEnding = false;
+
     function finishDragonDialogue() {
       meetingActive = false;
       resumeDragonAfterMovement = true;
@@ -474,6 +597,7 @@
         steve: steve.root.position.clone()
       };
       meetingButton.disabled = false;
+      endingButton.disabled = false;
       meetingButton.textContent = 'Rejouer la rencontre';
       setTimeout(() => { dragonDialogue.hidden = true; }, 2200);
     }
@@ -496,6 +620,59 @@
       utterance.onend = finishDragonDialogue;
       utterance.onerror = finishDragonDialogue;
       window.speechSynthesis.speak(utterance);
+    }
+
+    function finishEndingScenario() {
+      endingActive = false;
+      endingPhase = 'idle';
+      cinematicCameraBlend = 0;
+      alex.neckPivot.rotation.set(0, 0, 0);
+      steve.neckPivot.rotation.set(0, 0, 0);
+      alex.leftArmPivot.rotation.set(0, 0, 0);
+      alex.rightArmPivot.rotation.set(0, 0, 0);
+      endingButton.disabled = false;
+      endingButton.textContent = 'Rejouer le scénario de fin';
+      meetingButton.disabled = false;
+      dragonDialogue.hidden = true;
+      if (wasSplitModeBeforeEnding) {
+        const splitToggle = document.getElementById('split-camera-toggle');
+        if (splitToggle) {
+          splitToggle.checked = true;
+          splitToggle.dispatchEvent(new Event('change'));
+        }
+      }
+    }
+
+    function startDragonEndingDialogue() {
+      dragonDialogue.textContent = `ENDER DRAGON : « ${dragonEndingLine} »`;
+      dragonDialogue.hidden = false;
+
+      let dialogueFinished = false;
+      function onSpeechComplete() {
+        if (dialogueFinished) return;
+        dialogueFinished = true;
+        endingPhase = 'waiting_after_speech';
+        endingTimer = 0;
+      }
+
+      if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+        setTimeout(onSpeechComplete, 8500);
+        return;
+      }
+
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(dragonEndingLine);
+      utterance.lang = 'fr-FR';
+      utterance.rate = 0.88;
+      utterance.pitch = 0.72;
+      utterance.onend = onSpeechComplete;
+      utterance.onerror = onSpeechComplete;
+      window.speechSynthesis.speak(utterance);
+      setTimeout(() => {
+        if (!dialogueFinished && endingPhase === 'dragon_speaking') {
+          onSpeechComplete();
+        }
+      }, 12000);
     }
 
     function moveCharacterToMeetingPoint(character, destination, otherEntities, delta, time) {
@@ -544,14 +721,58 @@
     }
 
     meetingButton.addEventListener('click', () => {
-      if (meetingActive) return;
+      if (meetingActive || endingActive) return;
+      if (eggAttachedToDragon && dragonEgg) {
+        enderDragon.remove(dragonEgg);
+        scene.add(dragonEgg);
+        eggAttachedToDragon = false;
+      }
+      if (dragonEgg) dragonEgg.visible = false;
       meetingActive = true;
       meetingSpeechStarted = false;
       resumeDragonAfterMovement = false;
       postDialogueCharacterPositions = null;
       meetingButton.disabled = true;
+      endingButton.disabled = true;
       meetingButton.textContent = 'La rencontre commence…';
       dragonDialogue.hidden = true;
+      menuToggle.setAttribute('aria-expanded', 'false');
+      menuPanel.hidden = true;
+      enderDragon.userData.startConversation();
+    });
+
+    endingButton.addEventListener('click', () => {
+      if (endingActive || meetingActive) return;
+      endingActive = true;
+      endingPhase = 'walking';
+      endingTimer = 0;
+      cinematicCameraBlend = 0;
+      endingButton.disabled = true;
+      endingButton.textContent = 'Scénario en cours…';
+      meetingButton.disabled = true;
+      dragonDialogue.hidden = true;
+
+      if (eggAttachedToDragon && dragonEgg) {
+        enderDragon.remove(dragonEgg);
+        scene.add(dragonEgg);
+        eggAttachedToDragon = false;
+      }
+      if (dragonEgg) {
+        dragonEgg.visible = false;
+        dragonEgg.scale.set(1, 1, 1);
+      }
+
+      if (isSplitCameraMode) {
+        wasSplitModeBeforeEnding = true;
+        const splitToggle = document.getElementById('split-camera-toggle');
+        if (splitToggle) {
+          splitToggle.checked = false;
+          splitToggle.dispatchEvent(new Event('change'));
+        }
+      } else {
+        wasSplitModeBeforeEnding = false;
+      }
+
       menuToggle.setAttribute('aria-expanded', 'false');
       menuPanel.hidden = true;
       enderDragon.userData.startConversation();
@@ -573,6 +794,7 @@
       collisionObstacles,
       splitToggle: document.getElementById('split-camera-toggle'),
       divider: document.getElementById('split-camera-divider'),
+      crosshair: document.getElementById('split-camera-crosshairs'),
       turnStepInput: document.getElementById('split-turn-step'),
       onModeChange: (enabled) => { isSplitCameraMode = enabled; },
       onSingleDrag: (deltaX, deltaY) => {
@@ -714,15 +936,101 @@
         return moving;
       }
 
-      const meetingCharactersArrived = meetingActive
+      const meetingCharactersArrived = (meetingActive || endingActive)
         ? updateMeetingCharacters(delta, time)
         : false;
-      if (!meetingActive) {
+      if (!meetingActive && !endingActive) {
         moveCharacter(alex, { left: 'q', right: 'd', up: 'z', down: 's', arrows: true }, { raise: 'a', nod: 'e' });
         moveCharacter(steve, { left: 'k', right: 'm', up: 'o', down: 'l' }, { raise: 'i', nod: 'p' });
       }
       window.MinecraftCharacterModel.updateWeaponArm(alex, delta, time);
       window.MinecraftCharacterModel.updateWeaponArm(steve, delta, time);
+
+      if (endingActive) {
+        if (endingPhase === 'walking') {
+          if (meetingCharactersArrived && enderDragon.userData.isReadyToTalk(target.x, target.z)) {
+            endingPhase = 'alex_presenting';
+            endingTimer = 0;
+          }
+        } else if (endingPhase === 'alex_presenting') {
+          endingTimer += delta;
+          alex.root.rotation.y = Math.atan2(
+            enderDragon.position.x - alex.root.position.x,
+            enderDragon.position.z - alex.root.position.z
+          );
+          steve.root.rotation.y = Math.atan2(
+            enderDragon.position.x - steve.root.position.x,
+            enderDragon.position.z - steve.root.position.z
+          );
+
+          // Alex fait un mouvement de bras vers le haut
+          const raise = Math.min(1, endingTimer / 0.55);
+          alex.leftArmPivot.rotation.set(-2.35 * raise, 0, -0.32 * raise);
+          alex.rightArmPivot.rotation.set(-2.35 * raise, 0, 0.32 * raise);
+          alex.neckPivot.rotation.x = -0.25 * raise;
+
+          // L'œuf de l'End apparaît devant le dragon
+          if (endingTimer >= 0.6) {
+            if (!dragonEgg.visible) {
+              dragonEgg.visible = true;
+              dragonEgg.position.set(0, 0, -1.8);
+              dragonEgg.scale.set(0, 0, 0);
+            }
+            const eggProgress = Math.min(1, (endingTimer - 0.6) / 0.45);
+            const bounce = eggProgress < 0.75
+              ? (eggProgress / 0.75) * 1.18
+              : 1.18 - ((eggProgress - 0.75) / 0.25) * 0.18;
+            dragonEgg.scale.setScalar(bounce);
+          }
+
+          if (endingTimer >= 1.6) {
+            endingPhase = 'dragon_speaking';
+            endingTimer = 0;
+            startDragonEndingDialogue();
+          }
+        } else if (endingPhase === 'dragon_speaking') {
+          alex.leftArmPivot.rotation.set(-0.7, 0, -0.2);
+          alex.rightArmPivot.rotation.set(-0.7, 0, 0.2);
+          steve.neckPivot.rotation.x = 0.25 + Math.sin(time * 6) * 0.08;
+        } else if (endingPhase === 'waiting_after_speech') {
+          endingTimer += delta;
+          alex.leftArmPivot.rotation.set(0, 0, 0);
+          alex.rightArmPivot.rotation.set(0, 0, 0);
+          steve.neckPivot.rotation.set(0, 0, 0);
+          if (endingTimer >= 3.0) {
+            endingPhase = 'taking_egg';
+            endingTimer = 0;
+          }
+        } else if (endingPhase === 'taking_egg') {
+          endingTimer += delta;
+          const takeProgress = Math.min(1, endingTimer / 0.85);
+          dragonEgg.position.y = takeProgress * 1.6;
+          dragonEgg.position.z = -1.8 + takeProgress * (-4.6);
+          dragonEgg.scale.setScalar(1 - takeProgress * 0.25);
+
+          if (endingTimer >= 0.85) {
+            enderDragon.add(dragonEgg);
+            dragonEgg.position.set(0, 1.2, 2.2);
+            dragonEgg.scale.setScalar(0.72);
+            eggAttachedToDragon = true;
+            endingPhase = 'flying_away';
+            endingTimer = 0;
+            dragonDialogue.hidden = true;
+            enderDragon.userData.resumeRandomFlight(target.x, target.z);
+            enderDragon.position.y = Math.max(enderDragon.position.y, 1.5);
+          }
+        } else if (endingPhase === 'flying_away') {
+          endingTimer += delta;
+          cinematicCameraBlend = Math.max(0, 1 - endingTimer / 2.8);
+          alex.neckPivot.rotation.x = -0.42;
+          steve.neckPivot.rotation.x = -0.42;
+          alex.rightArmPivot.rotation.set(-2.0, 0, 0.35 + Math.sin(time * 12) * 0.25);
+
+          if (endingTimer >= 3.6) {
+            finishEndingScenario();
+          }
+        }
+      }
 
       const dx = alex.root.position.x - steve.root.position.x;
       const dz = alex.root.position.z - steve.root.position.z;
@@ -771,6 +1079,12 @@
         && enderDragon.userData.isReadyToTalk(target.x, target.z)) {
         startDragonDialogue();
       }
+
+      if (dragonEgg && dragonEgg.visible) {
+        if (dragonEgg.userData.sparkles) dragonEgg.userData.sparkles.rotation.y = time * 2;
+        if (dragonEgg.userData.light) dragonEgg.userData.light.intensity = 1.2 + Math.sin(time * 4) * 0.4;
+      }
+
       const dragonDistance = Math.hypot(
         enderDragon.position.x - target.x,
         enderDragon.position.z - target.z
@@ -788,12 +1102,29 @@
       );
       currentDistance += (Math.max(cameraDistance, framingDistance) - currentDistance) * (1 - Math.exp(-4 * delta));
       const horizontal = Math.cos(cameraPitch) * currentDistance;
-      camera.position.set(
+
+      const normalCamPos = new THREE.Vector3(
         cameraTargetX + Math.sin(camOrbit) * horizontal,
         target.y + Math.sin(cameraPitch) * currentDistance,
         cameraTargetZ + Math.cos(camOrbit) * horizontal
       );
-      camera.lookAt(cameraTargetX, target.y, cameraTargetZ);
+      const normalLookTarget = new THREE.Vector3(cameraTargetX, target.y, cameraTargetZ);
+
+      if (endingActive && endingPhase !== 'flying_away') {
+        cinematicCameraBlend = Math.min(1, cinematicCameraBlend + delta * 0.85);
+      }
+
+      if (cinematicCameraBlend > 0.001) {
+        const smoothT = cinematicCameraBlend * cinematicCameraBlend * (3 - 2 * cinematicCameraBlend);
+        const cinematicCamPos = new THREE.Vector3(target.x+6, target.y + 2.5, target.z + 9.2);
+        const cinematicLookTarget = new THREE.Vector3(target.x, target.y - 4, target.z - 3.2);
+        camera.position.lerpVectors(normalCamPos, cinematicCamPos, smoothT);
+        const currentLook = new THREE.Vector3().lerpVectors(normalLookTarget, cinematicLookTarget, smoothT);
+        camera.lookAt(currentLook);
+      } else {
+        camera.position.copy(normalCamPos);
+        camera.lookAt(normalLookTarget);
+      }
 
       if (isInfiniteWorld) {
         mainIsland.position.x = target.x;

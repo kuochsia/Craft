@@ -64,6 +64,50 @@
       pointer-events: none;
     }
 
+    .split-camera-crosshairs {
+      position: fixed;
+      inset: 0;
+      z-index: 7;
+      pointer-events: none;
+    }
+
+    .split-camera-crosshair {
+      position: absolute;
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      transform: translate(-50%, -50%);
+    }
+
+    .split-camera-crosshair:first-child {
+      left: 25%;
+    }
+
+    .split-camera-crosshair:last-child {
+      left: 75%;
+    }
+
+    .split-camera-crosshair::before,
+    .split-camera-crosshair::after {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      content: '';
+      background: #fff;
+      box-shadow: 0 0 2px #111, 0 0 4px #111;
+      transform: translate(-50%, -50%);
+    }
+
+    .split-camera-crosshair::before {
+      width: 14px;
+      height: 2px;
+    }
+
+    .split-camera-crosshair::after {
+      width: 2px;
+      height: 14px;
+    }
+
     #page-loader {
       position: fixed;
       inset: 0;
@@ -268,6 +312,7 @@
   <script src="characters/steve.js"></script>
   <script src="characters/villager.js"></script>
   <script src="characters/chicken.js"></script>
+  <script src="vegetation/grass-preset.js"></script>
   <script src="vegetation/grass.js"></script>
   <script src="world/world-design.js"></script>
   <script src="characters/sheep.js"></script>
@@ -301,14 +346,14 @@
       <div>• Bouger : <span class="key-tag">Z</span> <span class="key-tag">Q</span> <span class="key-tag">S</span> <span class="key-tag">D</span> ou les flèches. Sauter : <span class="key-tag">V</span></div>
       <div>• Sélectionner arme / bloc : <span class="key-tag">R</span></div>
       <div>• Action : touche <span class="key-tag">A</span> (poser bloc / casser / allumer)</div>
-      <div>• Parler et gesticuler : maintenir <span class="key-tag">E</span></div>
+      <div>• En POV, même mains nues : incliner la tête/caméra <span class="key-tag">E</span> (pieds → 45° → 90° → 135° → haut). Hors POV, maintenir E pour parler.</div>
       <div>• Créer le portail de l’End : <span class="key-tag">Y</span></div>
 
       <div class="section-title" style="margin-top: 6px;"><span class="key-tag-steve">STEVE</span> :</div>
       <div>• Bouger : <span class="key-tag">O</span> <span class="key-tag">K</span> <span class="key-tag">L</span> <span class="key-tag">M</span>. Sauter : <span class="key-tag">N</span></div>
       <div>• Sélectionner arme / bloc : <span class="key-tag">U</span></div>
       <div>• Action : touche <span class="key-tag">I</span> (poser bloc / casser / allumer)</div>
-      <div>• Parler et gesticuler : maintenir <span class="key-tag">P</span></div>
+      <div>• En POV, même mains nues : incliner la tête/caméra <span class="key-tag">P</span> (pieds → 45° → 90° → 135° → haut). Hors POV, maintenir P pour parler.</div>
 
       <div style="margin-top: 8px; color: #ffd700;"><b>HISTOIRE</b></div>
       <div class="menu-actions">
@@ -321,6 +366,10 @@
   <canvas id="webgl-canvas"></canvas>
   <div id="underwater-overlay" aria-hidden="true"></div>
   <div class="split-camera-divider" id="split-camera-divider" hidden></div>
+  <div class="split-camera-crosshairs" id="split-camera-crosshairs" aria-hidden="true" hidden>
+    <span class="split-camera-crosshair"></span>
+    <span class="split-camera-crosshair"></span>
+  </div>
 
   <script src="weapons/weapon-preview.js"></script>
   <script src="weapons/pickaxe.js"></script>
@@ -356,6 +405,7 @@
     let terrain = null;
     const splitCameraToggle = document.getElementById('split-camera-toggle');
     const splitCameraDivider = document.getElementById('split-camera-divider');
+    const splitCameraCrosshairs = document.getElementById('split-camera-crosshairs');
     const splitTurnStepInput = document.getElementById('split-turn-step');
     const underwaterOverlay = document.getElementById('underwater-overlay');
 
@@ -720,7 +770,7 @@
     if (window.MinecraftBlockWorld) {
       window.MinecraftBlockWorld.buildVillagerHouse(THREE, scene, collisionObstacles, villagerHouse.x, villagerHouse.z, villagerHouse.baseY);
       window.MinecraftBlockWorld.buildDecorativeStructures(THREE, scene, collisionObstacles);
-      window.MinecraftBlockWorld.setupBlockInteraction(THREE, scene, camera, canvas, collisionObstacles, alex, steve, [alex, steve, villager, ...chickens]);
+      window.MinecraftBlockWorld.setupBlockInteraction(THREE, scene, camera, canvas, collisionObstacles, alex, steve, collisionEntities);
     }
 
     /* ==========================================================
@@ -865,11 +915,32 @@
     }, { passive: false });
 
     const keys = {};
+    const headTiltAngles = [0, 45, 90, 135, 180];
+    const headTiltIndices = { alex: -1, steve: -1 };
+    const headTiltPitch = { alex: 0, steve: 0 };
+    const headTiltModifierUsed = { alex: false, steve: false };
+    function getHeadTiltPitch(index) {
+      return THREE.MathUtils.degToRad(headTiltAngles[index] - 90);
+    }
+    function setHeadTilt(name, pitch) {
+      headTiltPitch[name] = THREE.MathUtils.clamp(pitch, -Math.PI / 2, Math.PI / 2);
+      headTiltIndices[name] = -1;
+      cameraControls.setPitch(name, headTiltPitch[name]);
+    }
     const cameraControls = window.MinecraftCharacterCameraControls.create({
       THREE, renderer, canvas, characters: { alex, steve, villager, chickens },
       collisionEntities, collisionObstacles, splitToggle: splitCameraToggle,
-      divider: splitCameraDivider, turnStepInput: splitTurnStepInput,
-      onModeChange: (enabled) => { isSplitCameraMode = enabled; },
+      divider: splitCameraDivider, crosshair: splitCameraCrosshairs,
+      turnStepInput: splitTurnStepInput,
+      onModeChange: (enabled) => {
+        isSplitCameraMode = enabled;
+        headTiltIndices.alex = -1;
+        headTiltIndices.steve = -1;
+        headTiltPitch.alex = 0;
+        headTiltPitch.steve = 0;
+        alex.neckPivot.rotation.x = 0;
+        steve.neckPivot.rotation.x = 0;
+      },
       onSingleDrag: (deltaX, deltaY) => {
         camOrbit -= deltaX * 0.005;
         cameraPitch = Math.max(-1.25, Math.min(1.15, cameraPitch + deltaY * 0.005));
@@ -953,11 +1024,31 @@
       if (key === 'y' && !keys[key]) createEndPortal();
       if (!e.repeat && key === 'v') window.MinecraftCharacterModel.startJump(alex, collisionObstacles);
       if (!e.repeat && key === 'n') window.MinecraftCharacterModel.startJump(steve, collisionObstacles);
+      if (!e.repeat && isSplitCameraMode && (key === 'e' || key === 'p')) {
+        const name = key === 'e' ? 'alex' : 'steve';
+        headTiltModifierUsed[name] = name === 'alex'
+          ? Boolean(keys['z'] || keys['s'])
+          : Boolean(keys['o'] || keys['l']);
+      }
+      if (isSplitCameraMode && (
+        (keys['e'] && ['z', 's'].includes(key)) ||
+        (keys['p'] && ['o', 'l'].includes(key))
+      )) {
+        headTiltModifierUsed[keys['e'] ? 'alex' : 'steve'] = true;
+      }
       keys[key] = true;
     });
     window.addEventListener('keyup', (e) => {
       const key = e.key.toLowerCase();
       keys[key] = false;
+      if (isSplitCameraMode && (key === 'e' || key === 'p')) {
+        const name = key === 'e' ? 'alex' : 'steve';
+        if (!headTiltModifierUsed[name]) {
+          headTiltIndices[name] = (headTiltIndices[name] + 1) % headTiltAngles.length;
+          headTiltPitch[name] = getHeadTiltPitch(headTiltIndices[name]);
+          cameraControls.setPitch(name, headTiltPitch[name]);
+        }
+      }
       if (key === 'v') window.MinecraftCharacterModel.stopJump(alex);
       if (key === 'n') window.MinecraftCharacterModel.stopJump(steve);
     });
@@ -1022,8 +1113,8 @@
         window.MinecraftBlockWorld.update(delta, time);
       }
 
-      const alexTalking = alex.isTalking || keys['e'];
-      const steveTalking = steve.isTalking || keys['p'];
+      const alexTalking = alex.isTalking || (keys['e'] && !isSplitCameraMode);
+      const steveTalking = steve.isTalking || (keys['p'] && !isSplitCameraMode);
       
       if (alexTalking) {
         if (alex.isSad) {
@@ -1049,7 +1140,8 @@
 
       let alexMoving = false;
       if (!alex.root.userData.enteredPortal && !alex.fallState) {
-        alexMoving = cameraControls.move('alex', { left: keys['q'] || keys['arrowleft'], right: keys['d'] || keys['arrowright'], forward: keys['z'] || keys['w'] || keys['arrowup'], backward: keys['s'] || keys['arrowdown'], orbit: camOrbit, delta, speed });
+        const alexTiltAdjusting = isSplitCameraMode && keys['e'];
+        alexMoving = cameraControls.move('alex', { left: keys['q'] || keys['arrowleft'], right: keys['d'] || keys['arrowright'], forward: !alexTiltAdjusting && (keys['z'] || keys['w'] || keys['arrowup']), backward: !alexTiltAdjusting && (keys['s'] || keys['arrowdown']), orbit: camOrbit, delta, speed });
       }
       alex.isMoving = alexMoving; alex.isArmsRaised = !alex.root.userData.enteredPortal && keys['a'] && !alex.weaponConfig; alex.isNodding = !alex.root.userData.enteredPortal && keys['a'];
 
@@ -1061,7 +1153,8 @@
 
       let steveMoving = false;
       if (!steve.root.userData.enteredPortal && !steve.fallState) {
-        steveMoving = cameraControls.move('steve', { left: keys['k'], right: keys['m'], forward: keys['o'], backward: keys['l'], orbit: camOrbit, delta, speed });
+        const steveTiltAdjusting = isSplitCameraMode && keys['p'];
+        steveMoving = cameraControls.move('steve', { left: keys['k'], right: keys['m'], forward: !steveTiltAdjusting && keys['o'], backward: !steveTiltAdjusting && keys['l'], orbit: camOrbit, delta, speed });
       }
       steve.isMoving = steveMoving; steve.isArmsRaised = !steve.root.userData.enteredPortal && keys['i'] && !steve.weaponConfig; steve.isNodding = !steve.root.userData.enteredPortal && keys['i'];
 
@@ -1117,6 +1210,23 @@
 
       if (steve.isArmsRaised) { steve.leftArmPivot.rotation.set(-1.95, 0, -0.32); steve.rightArmPivot.rotation.set(-1.95, 0, 0.32); }
       if (steve.isNodding) { steve.neckPivot.rotation.x = 0.42 + Math.sin(time * 9) * 0.04; } else if (!steveTalking) { steve.neckPivot.rotation.set(0, 0, 0); }
+
+      for (const [name, character] of [['alex', alex], ['steve', steve]]) {
+        if (!isSplitCameraMode) {
+          headTiltIndices[name] = -1;
+          headTiltPitch[name] = 0;
+          character.neckPivot.rotation.x = 0;
+          cameraControls.setPitch(name, 0);
+          continue;
+        }
+        const tiltDirection = name === 'alex'
+          ? (keys['e'] ? (Number(Boolean(keys['z'])) - Number(Boolean(keys['s']))) : 0)
+          : (keys['p'] ? (Number(Boolean(keys['o'])) - Number(Boolean(keys['l']))) : 0);
+        if (tiltDirection) {
+          setHeadTilt(name, headTiltPitch[name] + tiltDirection * delta * 1.2);
+        }
+        character.neckPivot.rotation.x = -headTiltPitch[name];
+      }
 
       window.MinecraftCharacterModel.updateWeaponArm(alex, delta, time); window.MinecraftCharacterModel.updateWeaponArm(steve, delta, time);
 
