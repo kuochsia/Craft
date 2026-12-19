@@ -247,7 +247,7 @@
 
     function getFloorHeight(x, z, obstacles, currentY) {
       const terrainFloor = global.MinecraftBlockWorld?.getTerrainFloorHeight?.(x, z, HITBOX_RADIUS, currentY);
-      let maxFloor = Number.isFinite(terrainFloor) ? terrainFloor : 0;
+      let maxFloor = Number.isFinite(terrainFloor) ? terrainFloor : null;
       if (!obstacles || !Array.isArray(obstacles)) return maxFloor;
 
       for (let i = 0; i < obstacles.length; i++) {
@@ -420,7 +420,7 @@
 
       // 4. Gravité et vol plané (chute lente signature du poulet Minecraft)
       const floorY = getFloorHeight(root.position.x, root.position.z, obstacles, root.position.y);
-      if (root.position.y > floorY || ai.velocityY > 0) {
+      if (floorY === null || root.position.y > floorY || ai.velocityY > 0) {
         ai.onGround = false;
         root.position.y += ai.velocityY * dt;
         ai.velocityY -= GRAVITY * dt;
@@ -430,7 +430,7 @@
           ai.velocityY = GLIDE_MAX_FALL_SPEED;
         }
 
-        if (root.position.y <= floorY) {
+        if (floorY !== null && root.position.y <= floorY) {
           root.position.y = floorY;
           ai.velocityY = 0;
           ai.onGround = true;

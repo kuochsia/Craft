@@ -600,6 +600,7 @@
       setInstance(instance.mesh, instance.index, 0, 0, 0, false);
       if (instance.blockId === 'dirt') instance.chunk.dirtFreeSlots.push(instance.index);
       block.visible = false;
+      refreshColumnSurface(block.userData.terrainColumn);
     }
 
     function refreshColumnSurface(column) {

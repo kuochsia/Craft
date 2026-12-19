@@ -137,7 +137,7 @@
   function getFloorHeightAt(x, z, obstacles, currentY) {
     const charRadius = 0.32;
     const terrainFloor = global.MinecraftBlockWorld?.getTerrainFloorHeight?.(x, z, charRadius, currentY);
-    let maxFloor = Number.isFinite(terrainFloor) ? terrainFloor : 0;
+    let maxFloor = Number.isFinite(terrainFloor) ? terrainFloor : null;
 
     if (!obstacles || !Array.isArray(obstacles)) return maxFloor;
 
@@ -159,7 +159,7 @@
 
         // Si le personnage est au-dessus (ou proche du haut du bloc pour atterrir/sauter dessus)
         if (currentY === undefined || currentY >= top - 0.4) {
-          if (top > maxFloor) {
+          if (maxFloor === null || top > maxFloor) {
             maxFloor = top;
           }
         }
@@ -173,7 +173,7 @@
     const root = character.root;
     root.userData.jumpHeld = true;
     const floorY = getFloorHeightAt(root.position.x, root.position.z, obstacles, root.position.y);
-    if (root.position.y <= floorY + 0.08 && root.userData.jumpVelocity <= 0) {
+    if (floorY !== null && root.position.y <= floorY + 0.08 && root.userData.jumpVelocity <= 0) {
       root.userData.jumpVelocity = JUMP_VELOCITY;
     }
   }
@@ -191,14 +191,14 @@
       obstacles,
       root.position.y
     );
-    return root.position.y > floorY + 0.08;
+    return floorY === null || root.position.y > floorY + 0.08;
   }
 
   function updateJump(character, delta, obstacles) {
     const root = character.root;
     const floorY = getFloorHeightAt(root.position.x, root.position.z, obstacles, root.position.y);
 
-    if (root.position.y <= floorY && root.userData.jumpVelocity <= 0) {
+    if (floorY !== null && root.position.y <= floorY && root.userData.jumpVelocity <= 0) {
       root.position.y = floorY;
       root.userData.jumpVelocity = root.userData.jumpHeld ? JUMP_VELOCITY : 0;
       return;
@@ -207,7 +207,7 @@
     root.position.y += root.userData.jumpVelocity * delta;
     root.userData.jumpVelocity -= GRAVITY * delta;
 
-    if (root.position.y <= floorY) {
+    if (floorY !== null && root.position.y <= floorY) {
       root.position.y = floorY;
       root.userData.jumpVelocity = 0;
     }
