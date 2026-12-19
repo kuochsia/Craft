@@ -1066,6 +1066,20 @@
     const worldLimit = worldRadius;
     const respawnPositions = new Map([[alex, new THREE.Vector3(-1.15, 0, 0)], [steve, new THREE.Vector3(1.15, 0, 0)]]);
 
+    function isStandingOnPlacedBlock(character) {
+      const root = character.root;
+      const radius = character.collisionRadius ?? 0.38;
+      return collisionObstacles.some((obstacle) => {
+        if (!obstacle.isBlock || !obstacle.mesh?.visible) return false;
+        const top = obstacle.yTop ?? obstacle.position.y + 0.5;
+        if (root.position.y < top - 0.08 || root.position.y > top + 0.08) return false;
+        return root.position.x + radius > obstacle.position.x - obstacle.halfWidth
+          && root.position.x - radius < obstacle.position.x + obstacle.halfWidth
+          && root.position.z + radius > obstacle.position.z - obstacle.halfDepth
+          && root.position.z - radius < obstacle.position.z + obstacle.halfDepth;
+      });
+    }
+
     function beginWorldFall(character) {
       if (character.fallState) return;
       character.fallState = { elapsed: 0, velocityY: 0, tiltDirection: character.root.position.x < 0 ? -1 : 1 };
@@ -1076,7 +1090,8 @@
 
     function updateWorldFall(character, delta) {
       const root = character.root;
-      if (!character.fallState && (Math.hypot(root.position.x, root.position.z) > worldLimit || root.position.y < -24)) {
+      const outsideWorld = Math.hypot(root.position.x, root.position.z) > worldLimit;
+      if (!character.fallState && (root.position.y < -24 || (outsideWorld && !isStandingOnPlacedBlock(character)))) {
         beginWorldFall(character);
       }
       if (!character.fallState) {

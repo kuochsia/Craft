@@ -126,7 +126,7 @@ Le briquet filtre ses cibles vers TNT et blocs inflammables ; ne pas le faire ch
 - La maison du villageois est suivie bloc par bloc et suit la hauteur locale du terrain. Après incendie ou TNT, si ses blocs inflammables ont tous disparu, `replaceBurnedVillagerHouse` cherche un plateau plat dans la plaine, puis y place la maison et guide le villageois vers la porte. Les positions du villageois sont bornées au disque de l’île, y compris pendant le recul après un coup.
 - `end.html` a sa propre animation de chute de 2 secondes et son propre respawn. Les deux mondes utilisent `findNearestGroundPosition` pour rechercher un sol stable près du point de départ, en privilégiant l’altitude initiale, avant de réapparaître.
 - `end.html` enregistre ses îles voxels dans `MinecraftBlockWorld.registerMineableInstancedIsland`. Les proxies permettent de miner les instances sans créer un mesh par bloc ; la même API les inclut aux collisions latérales et au calcul du sol. Le mode fini déclenche la chute si le joueur quitte l’île principale ou perd le sol sous ses pieds.
-- Dans `index.html`, franchir le bord circulaire de l’île lance une chute de 2 secondes ; Alex et Steve réapparaissent à leurs positions initiales, au centre de la plaine. Les poulets restent contenus dans leur zone de déplacement.
+- Dans `index.html`, franchir le bord circulaire de l’île lance une chute de 2 secondes ; Alex et Steve réapparaissent à leurs positions initiales, au centre de la plaine. La chute est suspendue tant que le personnage reste appuyé sur un bloc posé au-delà de la limite, afin de pouvoir prolonger la construction ; quitter ce bloc relance la chute. Les poulets restent contenus dans leur zone de déplacement.
 
 ## Rendu et performance
 
